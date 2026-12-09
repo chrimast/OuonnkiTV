@@ -16,7 +16,7 @@ import { NavLink } from 'react-router'
 import { motion } from 'framer-motion'
 import { Home, Search, Star, History, Settings } from 'lucide-react'
 import { OkiLogo } from '@/shared/components/icons'
-import { useVersionStore } from '../store'
+import { APP_VERSION } from '@/shared/store/updateStore'
 import { cn } from '@/shared/lib'
 
 interface SideBarProps {
@@ -75,13 +75,10 @@ export default function SideBar({
     ],
   }
   // 获取版本信息
-  const { currentVersion } = useVersionStore()
+  // 版本号由 package.json 构建期注入
   return (
     <Sidebar
       className={cn(
-        enableScrollAnimation
-          ? '[&_[data-slot=sidebar-gap]]:transition-[width] [&_[data-slot=sidebar-gap]]:duration-220 [&_[data-slot=sidebar-gap]]:ease-out'
-          : '[&_[data-slot=sidebar-gap]]:transition-none',
         '[&_[data-slot=sidebar-container]]:translate-x-0 [&_[data-slot=sidebar-container]]:opacity-100 [&_[data-slot=sidebar-container]]:transform-gpu [&_[data-slot=sidebar-container]]:will-change-[transform,opacity,top]',
         enableScrollAnimation
           ? '[&_[data-slot=sidebar-container]]:transition-[transform,opacity,top] [&_[data-slot=sidebar-container]]:duration-220 [&_[data-slot=sidebar-container]]:ease-out'
@@ -90,7 +87,7 @@ export default function SideBar({
           ? '[&_[data-slot=sidebar-inner]]:transition-opacity [&_[data-slot=sidebar-inner]]:duration-200'
           : '[&_[data-slot=sidebar-inner]]:transition-none',
         hidden &&
-          '[&_[data-slot=sidebar-gap]]:w-0 [&_[data-slot=sidebar-container]]:pointer-events-none [&_[data-slot=sidebar-container]]:-translate-x-full [&_[data-slot=sidebar-container]]:opacity-0 [&_[data-slot=sidebar-inner]]:opacity-0',
+          '[&_[data-slot=sidebar-container]]:pointer-events-none [&_[data-slot=sidebar-container]]:-translate-x-full [&_[data-slot=sidebar-container]]:opacity-0 [&_[data-slot=sidebar-inner]]:opacity-0',
         className,
       )}
       variant="floating"
@@ -150,7 +147,7 @@ export default function SideBar({
                   <item.icon />
                   <span className="flex w-full items-center justify-between">
                     <span>{item.title}</span>
-                    <span className="text-muted-foreground text-xs">v{currentVersion}</span>
+                    <span className="text-muted-foreground text-xs">v{APP_VERSION}</span>
                   </span>
                 </NavLink>
               </SidebarMenuButton>
