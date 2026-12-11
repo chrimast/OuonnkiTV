@@ -63,6 +63,54 @@ docker-compose up -d --build
 docker-compose up -d --force-recreate
 ```
 
+### 服务端持久化（可选）
+
+Docker 部署支持服务端持久化：收藏、观看历史、搜索历史、设置、视频源与订阅同步到容器 `/data` 数据卷，跨浏览器与跨设备可用。未配置时应用保持本地模式，行为与之前完全一致。
+
+**启用步骤：**
+
+1. 生成管理员密码哈希：
+
+   ```bash
+   pnpm build  # 确保 packages/persistence-core 已构建
+   printf '<你的管理密码>\n<你的管理密码>\n' | node scripts/generate-admin-hash.mjs
+   # 或交互式运行：node scripts/generate-admin-hash.mjs
+   ```
+
+2. 生成随机会话密钥：
+
+   ```bash
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   ```
+
+3. 将两个变量加入 `.env` 或 Compose `environment`：
+
+   ```env
+   ADMIN_PASSWORD_HASH=pbkdf2$100000$...$...
+   SESSION_SECRET=<64 位十六进制随机串>
+   ```
+
+   这两个变量是服务端秘密，不使用 `OKI_` 前缀，不会进入前端构建产物。两者必须同时配置，缺一不启用。
+
+4. 重建容器：
+
+   ```bash
+   docker-compose up -d --force-recreate
+   ```
+
+5. 打开应用「设置 → 个人配置 → 数据同步」，使用管理员密码登录。登录后首次同步会自动把本地数据上传到服务端；此后收藏、观看历史、搜索历史、设置、视频源与订阅的修改会自动后台同步，标签页回到前台时也会拉取其他设备的更新。
+
+**数据与备份：**
+
+- 状态文件存于 `ouonnkitv-data` 卷的 `persistence/admin/state.json`（原子写，含 `schemaVersion`）。
+- 容器更新、重建均不丢数据；删除数据卷 `docker volume rm ouonnkitv-data` 才会清空。
+- 备份即拷贝该卷；恢复时放回原路径并重建容器。
+- 单个状态文档上限 2 MiB，超限时应用会提示清理历史或导出备份。
+
+**回滚：** 清空这两个环境变量并重建容器即回到本地模式；`/data` 卷保留，重新配置后可继续使用。
+
+**安全提示：** Session Cookie 为 HttpOnly + SameSite=Lax；HTTPS 反代部署时自动附加 Secure。明文 HTTP 部署下 Cookie 可被同网络嗅探，生产环境建议配置 TLS 反向代理。管理员密码与前端访问密码（`OKI_ACCESS_PASSWORD`）相互独立、同时生效。
+
 ### 方式二：预构建镜像（快速启动）
 
 提供 Docker Hub 和 GitHub Container Registry 两个镜像源：
@@ -137,6 +185,8 @@ services:
 | Netlify                 | **不影响**：仍在构建时读取                             | 保存变量后重新部署                      |
 | 本地开发                | **不影响**：仍从 `.env` 读取                           | 重启 `pnpm dev`                         |
 
+服务端持久化（`ADMIN_PASSWORD_HASH` + `SESSION_SECRET`）目前支持 Docker 与 Vercel 部署：Docker 状态数据落在 Docker 数据卷，Vercel 状态数据存 Upstash Redis（见下文 Vercel 部署）。Cloudflare Pages、Netlify 与本地开发配置这两个变量无效（自动保持本地模式）。
+
 Docker 运行时配置优先于镜像中可能存在的构建时配置；其他部署没有运行时配置文件时，自动回退到 Vite 构建时环境变量。
 
 上游更新检测的 `OKI_UPDATE_MANIFEST_URL` 同样遵循该规则：Docker 在容器启动时读取（docker-compose.yml 已默认指向上游 changelog.json），其他部署在构建时读取，详见[配置管理](./configuration.md#-上游更新检测)。
@@ -162,6 +212,27 @@ Docker 运行时配置优先于镜像中可能存在的构建时配置；其他�
 6. 点击 "Deploy" 开始部署
 
 > 新版不影响 Vercel。环境变量仍在构建时注入，修改后必须重新部署。
+
+### 服务端持久化（可选）
+
+Vercel 无持久文件系统，状态数据存 Upstash Redis（免费层 256MB、每月 50 万命令，单管理员足够）。
+
+**启用步骤：**
+
+1. 开通 Upstash Redis（二选一）：
+   - **一键集成（推荐）**：Vercel 项目 → Storage → Upstash for Redis → Create，选就近区域。集成注入 `KV_REST_API_URL` 与 `KV_REST_API_TOKEN`，代码自动识别，无需手动配置。
+   - **手动**：在 upstash.com 创建免费 Redis 数据库，把控制台里的 REST URL / Token 添加为 Vercel 环境变量（变量名 `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`，或同样使用 `KV_REST_API_*` 名）。
+2. 生成并配置两个秘密变量（生成命令同 [Docker 服务端持久化](#服务端持久化可选)），在 Vercel → Settings → Environment Variables 添加 `ADMIN_PASSWORD_HASH` 与 `SESSION_SECRET`。
+3. Redeploy 使环境变量生效。
+4. 打开应用「设置 → 个人配置 → 数据同步」，使用管理员密码登录。登录后首次同步自动把本地数据上传到服务端；此后收藏、观看历史、搜索历史、设置、视频源与订阅的修改自动后台同步。
+
+**数据与备份：**
+
+- 状态存 Upstash Redis 单个 key `oki:sync:admin:state`，上限 2 MiB，超限时应用提示清理历史或导出备份。
+- 备份：任意 Redis 客户端 `GET oki:sync:admin:state` 导出 JSON 即可；恢复用 `SET` 写回。
+- 登录限流与同步状态共用同一 Redis（限流 key `oki:sync:ratelimit:*`，15 分钟窗口 5 次失败自动封禁）。
+
+**回滚：** 删除 `ADMIN_PASSWORD_HASH` 与 `SESSION_SECRET` 并 Redeploy 即回到本地模式；Redis 数据保留，重新配置后可继续使用。
 
 ---
 
