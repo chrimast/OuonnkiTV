@@ -102,7 +102,7 @@ Docker 部署支持服务端持久化：收藏、观看历史、搜索历史、�
 
 **数据与备份：**
 
-- 状态文件存于 `ouonnkitv-data` 卷的 `persistence/admin/state.json`（原子写，含 `schemaVersion`）。
+- 管理员状态保存在 `ouonnkitv-data` 卷的 `persistence/admin/state.json`。启用[家庭账号](household.md)后，成员目录和每个成员的数据分别保存在 `persistence/` 下的独立目录。迁移整个家庭时请备份完整数据卷。
 - 容器更新、重建均不丢数据；删除数据卷 `docker volume rm ouonnkitv-data` 才会清空。
 - 备份即拷贝该卷；恢复时放回原路径并重建容器。
 - 单个状态文档上限 2 MiB，超限时应用会提示清理历史或导出备份。
@@ -212,6 +212,8 @@ Docker 运行时配置优先于镜像中可能存在的构建时配置；其他�
 6. 点击 "Deploy" 开始部署
 
 > 修改环境变量后请重新部署。需要跨设备同步时，按下方说明配置持久化。
+>
+> 本仓库默认只在发版 tag（`v*.*.*`）时触发 Vercel 生产部署（`vercel.json` 中 `git.deploymentEnabled: false`）。Fork 或自行导入后若希望跟随推送自动部署，删除该配置或设为 `true`。
 
 ## Serverless 持久化配置
 
@@ -231,8 +233,8 @@ Vercel、Cloudflare Pages、Netlify 均可选用 Upstash Redis。未配置时保
 
 **数据与备份：**
 
-- 状态存 Upstash Redis 单个 key `oki:sync:admin:state`，上限 2 MiB，超限时应用提示清理历史或导出备份。
-- 备份：任意 Redis 客户端 `GET oki:sync:admin:state` 导出 JSON 即可；恢复用 `SET` 写回。
+- Upstash Redis 按用户保存状态，每份文档上限 2 MiB。管理员使用 `oki:sync:admin:state`，家庭成员分别使用 `oki:sync:<成员 ID>:state`。
+- 家庭迁移需要一并备份成员目录 `oki:sync:_oki_household_v1:state` 和各账号的状态。请妥善保管包含密码哈希和源配置的备份。管理员或本地访客也可以通过[个人备份](usage.md#数据迁移)迁移自己的观看记录。
 - 登录限流与同步状态共用同一 Redis（限流 key `oki:sync:ratelimit:*`，15 分钟窗口 5 次失败自动封禁）。
 
 **回滚：** 删除 `ADMIN_PASSWORD_HASH` 与 `SESSION_SECRET` 并 Redeploy 即回到本地模式；Redis 数据保留，重新配置后可继续使用。
@@ -270,7 +272,7 @@ Vercel、Cloudflare Pages、Netlify 均可选用 Upstash Redis。未配置时保
 3. Netlify 会自动识别配置文件 (`netlify.toml`)，无需手动配置构建命令
 4. 点击 **Deploy site**
 
-可选的[服务端持久化](#serverless-持久化配置)由 `netlify/functions/persistence.ts` 声明五条 API 路径，无需额外重写规则。保留 `netlify.toml` 中的函数目录与 `/proxy` 规则。
+可选的[服务端持久化](#serverless-持久化配置)由 `netlify/functions/persistence.ts` 声明状态、认证、家庭成员和同步接口，无需额外重写规则。保留 `netlify.toml` 中的函数目录与 `/proxy` 规则。
 
 ---
 
@@ -310,10 +312,12 @@ pnpm preview     # 预览，访问 http://localhost:4173
 
 ### Vercel 更新
 
-Vercel 部署的项目会自动跟踪 GitHub 仓库变化：
+Vercel 的 Git 自动部署默认关闭，生产环境只随发版更新：
 
-1. **自动更新**：每次推送到主分支时自动重新部署
+1. **发版更新**：推送 `v*.*.*` tag 后，GitHub Actions 调用 Vercel Deploy Hook 重新部署生产分支
 2. **手动更新**：进入 Vercel 项目控制台 → Deployments → 点击 "Redeploy"
+
+发版前在 GitHub 仓库 Settings → Secrets and variables → Actions 中添加 `VERCEL_DEPLOY_HOOK`：打开 Vercel 项目 Settings → Git → Deploy Hooks，新建指向生产分支（通常是 `main`）的 Hook，复制生成的 URL。未配置该 secret 时发版流程会跳过 Vercel 部署并输出提示。
 
 ### Docker 更新
 

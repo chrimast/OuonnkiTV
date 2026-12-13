@@ -30,6 +30,9 @@ test('个人配置：导出文本与从文本导入恢复', async ({ page }) => 
   await textDialog.getByLabel('JSON 内容').fill(clipboard)
   await textDialog.getByRole('button', { name: '导入配置', exact: true }).click()
   await expect(textDialog).toBeHidden()
+  const preview = page.getByRole('dialog', { name: '预览导入' })
+  await expect(preview).toContainText('新增 1')
+  await preview.getByRole('button', { name: '确认合并' }).click()
   await expect(page.getByText('配置导入成功')).toBeVisible()
 
   await page.goto('/settings/source')
@@ -58,4 +61,7 @@ test('关于页：展示项目信息与版本', async ({ page }) => {
   const info = page.getByRole('region', { name: '项目信息' })
   await expect(info).toBeVisible()
   await expect(page.getByText(/v\d+\.\d+\.\d+/).first()).toBeVisible()
+  const homepage = page.getByRole('link', { name: /项目主页/ })
+  await expect(homepage).toHaveAttribute('href', 'https://watch.ouonnki.com')
+  await expect(homepage).toHaveAttribute('target', '_blank')
 })
